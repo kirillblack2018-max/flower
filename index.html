@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Для тебя</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;width:100%;height:100%}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const WORD = "для*тебя*";   // свой текст
+
+const tg = window.Telegram && Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor('#000000'); tg.setBackgroundColor('#000000'); } catch(e){} }
+
+const c = document.getElementById('c'), g = c.getContext('2d');
+const glow = document.createElement('canvas'), gg = glow.getContext('2d');
+let W, H, CW, CH, cols, rows, cells, parts = null, start = performance.now(), last = 0;
+
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 3);
+  W = innerWidth; H = innerHeight;
+  c.width = W*d; c.height = H*d; g.setTransform(d,0,0,d,0,0);
+  glow.width = W/6; glow.height = H/6;
+  CW = Math.max(3.6, W/104); CH = CW*1.3;
+  cols = Math.ceil(W/CW); rows = Math.ceil(H/CH);
+  cells = new Array(cols*rows); parts = null;
+}
+addEventListener('resize', resize); resize();
+c.onclick = () => { start = performance.now(); parts = null; };
+
+const ease = x => { x = Math.max(0, Math.min(1, x)); return x*x*(3-2*x); };
+
+// лепестков в слое и их длина, от центра наружу
+const LAYERS = [[3,.30],[4,.43],[5,.58],[5,.76],[5,.98]];
+
+function point(L, i, u, v, bloom) {
+  const [k, len] = LAYERS[L];
+  const phi = 2*Math.PI*i/k + L*.9;
+  const a = .08 + (.22 + L*.25 - .08)*bloom + .28*bloom*u*u;
+  const w = len*(k < 5 ? .6 : .47)*Math.pow(Math.sin(Math.PI*Math.min(1, .08 + u*.82)), .55);
+  const r = Math.sin(a)*len*u + .02;
+  const h = Math.cos(a)*len*u + v*v*w*.38 + .035*Math.sin(v*5 + i)*u*u - .2;
+  return [r*Math.cos(phi) - v*w*Math.sin(phi), h, r*Math.sin(phi) + v*w*Math.cos(phi)];
+}
+
+function render(t) {
+  const bloom = ease((t-.7)/4.3), yaw = t*.3, grow = .3 + .7*ease(t/2.5);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), ce = Math.cos(1.08), se = Math.sin(1.08);
+  const S = Math.min(W*.52, H*.34)*grow;
+  const view = p => { const x = p[0]*cy - p[2]*sy, q = p[0]*sy + p[2]*cy; return [x, p[1]*ce - q*se, p[1]*se + q*ce]; };
+  const depth = new Float32Array(cols*rows).fill(-1e9);
+  cells.fill(null);
+  LAYERS.forEach(([k, len], L) => {
+    const nu = Math.ceil(len*S/CW*1.5), nv = Math.ceil(len*S/CW*1.6);
+    for (let i = 0; i < k; i++)
+      for (let a = 0; a <= nu; a++) for (let b = 0; b <= nv; b++) {
+        const u = a/nu, v = 2*b/nv - 1;
+        const p = view(point(L,i,u,v,bloom));
+        const x = Math.floor((W/2 + p[0]*S)/CW), y = Math.floor((H*.46 - p[1]*S)/CH);
+        if (x<0 || y<0 || x>=cols || y>=rows) continue;
+        const n = y*cols + x;
+        if (p[2] <= depth[n]) continue;
+        depth[n] = p[2];
+        const q = view(point(L,i,u+.02,v,bloom)), r = view(point(L,i,u,v+.02,bloom));
+        const ax=q[0]-p[0], ay=q[1]-p[1], az=q[2]-p[2], bx=r[0]-p[0], by=r[1]-p[1], bz=r[2]-p[2];
+        let nx=ay*bz-az*by, ny=az*bx-ax*bz, nz=ax*by-ay*bx;
+        const m = (nz < 0 ? -1 : 1)/(Math.hypot(nx,ny,nz) || 1);
+        nx*=m; ny*=m; nz*=m;
+        const diff = Math.max(0, -.55*nx + .6*ny + .58*nz);
+        const rim = Math.max(Math.abs(v), u)**8;
+        cells[n] = {x:x*CW, y:y*CH, id:L*10+i, ch: WORD[(x+y*3) % WORD.length],
+          br: (.14 + .82*diff*diff + .2*(1-nz)**2)*(.15 + .85*u) + .36*rim};
+      }
+  });
+  cells.forEach((p, n) => {
+    if (!p) return;
+    const under = [n-1, n+1, n-cols, n+cols].some(m => cells[m] && cells[m].id !== p.id && depth[m] > depth[n]+.008);
+    const br = Math.min(1, under ? p.br*.2 : p.br);
+    const white = Math.max(0, br-.62)*2.8;
+    p.col = `rgb(${45+210*br|0},${Math.min(255, 4+30*br+220*white)|0},${Math.min(255, 24+110*br+125*white)|0})`;
+  });
+  const mid = Math.floor(H*.46/CH)*cols + Math.floor(W/2/CW);
+  if (bloom > .5 && cells[mid] && cells[mid+1]) cells[mid].col = cells[mid+1].col = '#ffd45a';
+}
+
+function draw(list, alpha) {
+  for (const p of list) if (p) {
+    g.fillStyle = p.col;
+    g.globalAlpha = alpha*.28; g.fillRect(p.x, p.y, CW-.6, CH-.6);
+    g.globalAlpha = alpha; g.fillText(p.ch, p.x, p.y);
+  }
+  g.globalAlpha = 1;
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (now - last < 32) return;
+  const dt = Math.min(.05, (now-last)/1000); last = now;
+  const t = ((now-start)/1000) % 15;
+  g.fillStyle = '#000'; g.fillRect(0,0,W,H);
+  g.font = `900 ${CW*1.65}px Menlo, monospace`; g.textBaseline = 'top';
+  if (t < 10.6) { parts = null; render(t); draw(cells, 1); }
+  else {
+    if (!parts) {
+      render(10.6);
+      parts = cells.filter(Boolean).map(p => ({...p,
+        vx:(p.x-W/2)*.25 + (Math.random()-.5)*50, vy:(p.y-H*.46)*.25 - Math.random()*40}));
+    }
+    for (const p of parts) { p.x += p.vx*dt; p.y += p.vy*dt; }
+    draw(parts, Math.max(0, 1-(t-10.6)/4));
+  }
+  gg.clearRect(0,0,glow.width,glow.height);
+  gg.drawImage(c, 0,0,glow.width,glow.height);
+  g.globalCompositeOperation = 'lighter'; g.globalAlpha = .45;
+  g.drawImage(glow, 0,0,W,H);
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
