@@ -38,6 +38,30 @@
 })();
 </script>
 <canvas id="c"></canvas>
+<canvas id="c"></canvas>
+
+<script>
+(function () {
+  const tg = window.Telegram?.WebApp;
+  const params = new URLSearchParams(location.search);
+
+  const startParam =
+    tg?.initDataUnsafe?.start_param ||
+    params.get("tgWebAppStartParam") ||
+    "";
+
+  const pages = {
+    rose: "index.html",
+    eye: "eye.html",
+    heart: "heart.html"
+  };
+
+  if (pages[startParam] && startParam !== "rose") {
+    location.replace(pages[startParam]);
+  }
+})();
+</script>
+
 <script>
 const WORD = "для*тебя*";   // свой текст
 
